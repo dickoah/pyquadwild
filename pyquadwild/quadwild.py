@@ -39,6 +39,7 @@ import subprocess
 import sys
 import tempfile
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import List, Literal, Optional, Union, overload
 
@@ -211,6 +212,7 @@ class QuadWild:
         callback_gap_limit: Optional[List[float]] = None,
         # ── Processing strategy ────────────────────────────────────
         merge_geometries: bool = False,
+        workers: int = 1,
         # Output format
         output_format: Literal["arrays", "mesh", "scene"] = "scene",
         # Safety net
@@ -292,6 +294,10 @@ class QuadWild:
         callback_gap_limit:
             8-element list of gap thresholds corresponding to each callback
             checkpoint.  Uses a sensible default when *None*.
+        workers:
+            How many geometries of a scene are remeshed at the same time, each
+            on one core with about 200 MB of memory.  The result does not
+            depend on it.
         timeout:
             Seconds after which the three C++ stages are stopped and
             :class:`QuadWildError` is raised, for each geometry of a scene.
@@ -428,6 +434,7 @@ class QuadWild:
                     scene,
                     target_quad_count=target_quad_count,
                     debug_dir=debug_dir,
+                    workers=workers,
                     **pipeline_kwargs,
                 )
             tri_mesh = self._to_mesh(scene)
@@ -460,9 +467,10 @@ class QuadWild:
         *,
         target_quad_count: Optional[int],
         debug_dir: Optional[Path],
+        workers: int,
         **pipeline_kwargs,
     ) -> "trimesh.Scene":
-        """Process each :class:`trimesh.Trimesh` geometry in *scene* sequentially.
+        """Process each :class:`trimesh.Trimesh` geometry in *scene*, *workers* at a time.
 
         *target_quad_count* is distributed proportionally across geometries by
         face count.  All other solver parameters are forwarded via
@@ -513,7 +521,8 @@ class QuadWild:
                 log.info(f"[_remesh_process]  name={name} files saved to {geom_debug}")
             return name, result
 
-        remeshed = dict(_remesh_process(name, geom) for name, geom in geom_meshes.items())
+        with ThreadPoolExecutor(workers) as pool:  # the work is done by child processes
+            remeshed = dict(pool.map(_remesh_process, geom_meshes, geom_meshes.values()))
 
         new_scene = scene.copy()
         new_scene.geometry.update(remeshed)

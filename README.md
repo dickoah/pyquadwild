@@ -110,7 +110,7 @@ qw = QuadWild(
 )
 ```
 
-`remesh()` accepts a file path (`str` / `Path`), a `trimesh.Trimesh`, or a `trimesh.Scene`. Scenes with multiple geometries are processed per-geometry by default; pass `merge_geometries=True` to merge them into a single mesh first.
+`remesh()` accepts a file path (`str` / `Path`), a `trimesh.Trimesh`, or a `trimesh.Scene`. Scenes with multiple geometries are processed per-geometry by default; pass `merge_geometries=True` to merge them into a single mesh first, or `workers=8` to remesh eight of them at a time.
 
 ### Flask Web Demo
 

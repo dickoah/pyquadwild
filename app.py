@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import base64
@@ -51,6 +52,7 @@ SQUADGEN_CACHED_PARTS = 40  # about 100 MB each
 # The advanced setting of each engine that replaces the quad target.
 DENSITY_SETTINGS = {"openclare": "openclare_size_max", "squadgen": "squadgen_subdivisions"}
 PART_TIMEOUT_S = 600
+QUADWILD_WORKERS = (os.cpu_count() or 2) // 2  # parts remeshed at once, one core each
 MIN_QUADS_PER_PART = 50
 
 Quads = tuple[np.ndarray, list[list[int]]]  # vertices, faces of any size
@@ -344,12 +346,21 @@ def remesh_quads():
         # --- Remesh part by part: one that fails is reported, the others are kept ---
         start = time.perf_counter()
         results, failed = remesh_squadgen(parts, s) if engine == "squadgen" else ({}, [])
-        for name, mesh, target in parts if remesh_part else []:
+
+        def remesh_or_error(part: tuple[str, trimesh.Trimesh, int]) -> Quads | str:
+            name, mesh, target = part
             try:
-                results[name] = remesh_part(mesh, target)
+                return remesh_part(mesh, target)
             except (QuadWildError, RuntimeError, subprocess.TimeoutExpired) as exc:
                 logging.warning("[%s] part %s failed: %s", engine, name, exc)
-                failed.append(f"{name}: {exc}")
+                return f"{name}: {exc}"
+
+        with ThreadPoolExecutor(QUADWILD_WORKERS if engine == "quadwild" else 1) as pool:
+            for (name, _, _), result in zip(parts, pool.map(remesh_or_error, parts if remesh_part else [])):
+                if isinstance(result, str):
+                    failed.append(result)
+                else:
+                    results[name] = result
         seconds = time.perf_counter() - start
         if not results:
             return f"{engine} failed on every part. {failed[0]}", 500
