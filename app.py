@@ -14,10 +14,8 @@ import math
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import base64
@@ -32,16 +30,12 @@ logging.basicConfig(
 
 import trimesh
 
-from pyquadwild import QuadWild, QuadWildError
+import quadretopo
 
 app = Flask(__name__, static_folder="static")
 
-_qw = QuadWild()
-
-# The other engines live beside this repository, each run in a subprocess.
+# AutoRemesher and SQuadGen live beside this repository.
 WORKSPACE = Path(__file__).resolve().parent.parent
-OPENCLARE_WORKER = Path(__file__).with_name("openclare_worker.py")
-OPENCLARE_PRESETS = ("hard-surface", "organic", "animation")
 OPENCLARE_SETTINGS = (
     "adaptivity", "quads_a_turn", "quads_around", "edge_angle", "alignment", "singularity_reach", "volume_fit",
 )
@@ -52,35 +46,9 @@ SQUADGEN_CACHED_PARTS = 40  # about 100 MB each
 # The advanced setting of each engine that replaces the quad target.
 DENSITY_SETTINGS = {"openclare": "openclare_size_max", "squadgen": "squadgen_subdivisions"}
 PART_TIMEOUT_S = 600
-QUADWILD_WORKERS = (os.cpu_count() or 2) // 2  # parts remeshed at once, one core each
-MIN_QUADS_PER_PART = 50
+QUADWILD_WORKERS = max(1, (os.cpu_count() or 2) // 2)  # parts remeshed at once, one core each
 
 Quads = tuple[np.ndarray, list[list[int]]]  # vertices, faces of any size
-
-
-def scene_parts(scene: trimesh.Scene, merge: bool, target_quads: int | None) -> list[tuple[str, trimesh.Trimesh, int]]:
-    """Split *scene* into (name, mesh in world space, quad target), the same for every engine.
-
-    The target is shared between the parts by face count; None asks for as many
-    quads as each part has triangles, and 0 leaves the density to the engine.
-    """
-    parts = []
-    for node in scene.graph.nodes_geometry:
-        transform, geom_name = scene.graph[node]
-        geom = scene.geometry[geom_name]
-        if isinstance(geom, trimesh.Trimesh) and len(geom.faces) > 0:
-            parts.append((node, geom.copy().apply_transform(transform)))
-    if not parts:
-        raise ValueError("No triangle geometry in this file")
-    if merge:
-        parts = [("mesh", trimesh.util.concatenate([mesh for _, mesh in parts]))]
-    total = sum(len(mesh.faces) for _, mesh in parts)
-    if target_quads is None:
-        target_quads = total
-    return [
-        (name, mesh, max(MIN_QUADS_PER_PART, round(target_quads * len(mesh.faces) / total)) if target_quads > 0 else 0)
-        for name, mesh in parts
-    ]
 
 
 def run_engine(command: list[str], timeout: int = PART_TIMEOUT_S, **kwargs) -> str:
@@ -95,34 +63,18 @@ def run_engine(command: list[str], timeout: int = PART_TIMEOUT_S, **kwargs) -> s
     return run.stdout
 
 
-def openclare_settings(s: dict, parts: list[tuple[str, trimesh.Trimesh, int]]) -> str:
-    """The "key = value" lines of what the user filled in; the preset decides the rest."""
-    given = {key: float(s[f"openclare_{key}"]) for key in OPENCLARE_SETTINGS if s.get(f"openclare_{key}") is not None}
+def openclare_options(s: dict, scene: trimesh.Scene) -> dict:
+    """The options of openclare that the user filled in; the preset decides the rest."""
+    options = {key: float(s[f"openclare_{key}"]) for key in OPENCLARE_SETTINGS if s.get(f"openclare_{key}") is not None}
     largest, smallest = s.get("openclare_size_max"), s.get("openclare_size_min")
     if smallest is not None and largest is None:
         raise ValueError("Quad Size Min needs a Quad Size Max")
     if largest is not None:
-        bounds = np.vstack([mesh.bounds for _, mesh, _ in parts])
-        percent = float(np.linalg.norm(np.ptp(bounds, axis=0))) / 100
-        given["largest_quad"] = float(largest) * percent  # openclare reads it before the smallest
+        percent = float(np.linalg.norm(scene.extents)) / 100
+        options["largest_quad"] = float(largest) * percent
         if smallest is not None:
-            given["smallest_quad"] = float(smallest) * percent
-    return "".join(f"{key} = {value}\n" for key, value in given.items())
-
-
-def remesh_openclare(mesh: trimesh.Trimesh, target_quads: int, preset: str, settings: str) -> Quads:
-    if target_quads > 0:
-        settings += f"quads = {target_quads}\n"
-    if preset not in OPENCLARE_PRESETS:
-        raise ValueError(f"Unknown openclare preset: {preset}")
-    with tempfile.TemporaryDirectory(prefix="openclare_") as tmp:
-        input_path, output_path = Path(tmp) / "input.npz", Path(tmp) / "output.npz"
-        np.savez(input_path, vertices=mesh.vertices, faces=mesh.faces)
-        run_engine([sys.executable, str(OPENCLARE_WORKER), str(input_path), str(output_path), preset, settings])
-        with np.load(output_path) as out:
-            vertices, sizes, corners = out["vertices"], out["sizes"], out["corners"]
-            logging.info("[openclare] %s", str(out["report"]).replace("\n", " | "))
-    return vertices, [face.tolist() for face in np.split(corners, np.cumsum(sizes)[:-1])]
+            options["smallest_quad"] = float(smallest) * percent
+    return dict(options, preset=s.get("openclare_preset", "hard-surface"))
 
 
 def remesh_autoremesher(mesh: trimesh.Trimesh, target_quads: int, sharp_edge: float) -> Quads:
@@ -139,6 +91,19 @@ def remesh_autoremesher(mesh: trimesh.Trimesh, target_quads: int, sharp_edge: fl
         if not output_path.is_file():
             raise RuntimeError("AutoRemesher wrote no mesh")
         return read_obj(output_path)
+
+
+def remesh_autoremesher_parts(
+    parts: list[tuple[str, trimesh.Trimesh, int]], sharp_edge: float,
+) -> tuple[dict[str, Quads], list[str]]:
+    results, failed = {}, []
+    for name, mesh, target in parts:
+        try:
+            results[name] = remesh_autoremesher(mesh, target, sharp_edge)
+        except (RuntimeError, subprocess.TimeoutExpired) as exc:
+            logging.warning("[autoremesher] part %s failed: %s", name, exc)
+            failed.append(f"{name}: {exc}")
+    return results, failed
 
 
 def generate_squadgen(files: list[Path]) -> str:
@@ -235,13 +200,6 @@ def read_ply(path: Path) -> Quads:
     return mesh.vertex_matrix(), [[int(i) for i in face] for face in mesh.polygonal_face_list()]
 
 
-def remesh_quadwild(mesh: trimesh.Trimesh, target_quads: int, options: dict) -> Quads:
-    """Remesh with QuadWild, through its "arrays" output: the only one that keeps the quads."""
-    vertices, faces = _qw.remesh(mesh, target_quad_count=target_quads or None, output_format="arrays", **options)
-    # Triangles come padded to four corners by repeating the last one.
-    return vertices, [list(dict.fromkeys(face)) for face in faces.tolist()]
-
-
 @app.route("/")
 def index():
     return send_from_directory("static", "index.html")
@@ -298,18 +256,10 @@ def remesh_quads():
                 target_quads = 0
             elif target_quads == 0:
                 target_quads = None
-        parts = scene_parts(scene, s.get("merge_geometries", False), target_quads)
+        merge = s.get("merge_geometries", False)
 
-        if engine == "squadgen":
-            remesh_part = None  # takes all the parts at once
-        elif engine == "autoremesher":
-            def remesh_part(mesh, target):
-                return remesh_autoremesher(mesh, target, float(s.get("autoremesher_sharp_edge", 90)))
-        elif engine == "openclare":
-            settings = openclare_settings(s, parts)
-
-            def remesh_part(mesh, target):
-                return remesh_openclare(mesh, target, s.get("openclare_preset", "hard-surface"), settings)
+        if engine == "openclare":
+            options = openclare_options(s, scene)
         elif engine == "quadwild":
             options = dict(
                 enable_preprocess=s.get("enable_preprocess", True),
@@ -337,33 +287,32 @@ def remesh_quads():
                 flow_config=s.get("flow_config", "SIMPLE"),
                 satsuma_config=s.get("satsuma_config", "LEMON"),
             )
-
-            def remesh_part(mesh, target):
-                return remesh_quadwild(mesh, target, options)
-        else:
+        elif engine not in ("squadgen", "autoremesher"):
             return f"Unknown engine: {engine}", 400
 
         # --- Remesh part by part: one that fails is reported, the others are kept ---
         start = time.perf_counter()
-        results, failed = remesh_squadgen(parts, s) if engine == "squadgen" else ({}, [])
-
-        def remesh_or_error(part: tuple[str, trimesh.Trimesh, int]) -> Quads | str:
-            name, mesh, target = part
-            try:
-                return remesh_part(mesh, target)
-            except (QuadWildError, RuntimeError, subprocess.TimeoutExpired) as exc:
-                logging.warning("[%s] part %s failed: %s", engine, name, exc)
-                return f"{name}: {exc}"
-
-        with ThreadPoolExecutor(QUADWILD_WORKERS if engine == "quadwild" else 1) as pool:
-            for (name, _, _), result in zip(parts, pool.map(remesh_or_error, parts if remesh_part else [])):
-                if isinstance(result, str):
-                    failed.append(result)
-                else:
-                    results[name] = result
+        if engine in ("squadgen", "autoremesher"):
+            parts = quadretopo.scene_parts(scene, merge, target_quads)
+            targets = {name: target for name, _, target in parts}
+            if engine == "squadgen":
+                results, failed = remesh_squadgen(parts, s)
+            else:
+                results, failed = remesh_autoremesher_parts(parts, float(s.get("autoremesher_sharp_edge", 90)))
+            if not results:
+                return f"{engine} failed on every part. {failed[0]}", 500
+        else:
+            result = quadretopo.remesh(
+                scene, engine, target_quads, merge=merge,
+                workers=QUADWILD_WORKERS if engine == "quadwild" else 1, timeout=PART_TIMEOUT_S, **options,
+            )
+            targets = result.targets
+            results = {
+                name: (mesh.vertices, [[i for i in face if i >= 0] for face in mesh.faces.tolist()])
+                for name, mesh in result.parts.items()
+            }
+            failed = [f"{name}: {reason}" for name, reason in result.failed.items()]
         seconds = time.perf_counter() - start
-        if not results:
-            return f"{engine} failed on every part. {failed[0]}", 500
 
         # --- Build quad OBJ (preserves quad topology, all geometries) ---
         obj_lines = [f"# {engine} quad-remesh result"]
@@ -394,10 +343,12 @@ def remesh_quads():
         quads = sum(len(face) == 4 for face in all_faces)
         return jsonify({
             "glb": glb_b64, "obj": obj_b64, "engine": engine, "seconds": round(seconds, 1),
-            "quads": quads, "others": len(all_faces) - quads, "parts": len(parts), "failed": failed,
-            "target": sum(target for _, _, target in parts),
+            "quads": quads, "others": len(all_faces) - quads, "parts": len(targets), "failed": failed,
+            "target": sum(targets.values()),
         })
 
+    except quadretopo.RemeshError as exc:
+        return str(exc), 500
     except Exception as exc:
         return f"Unexpected error: {exc}", 500
     finally:

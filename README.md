@@ -112,6 +112,36 @@ qw = QuadWild(
 
 `remesh()` accepts a file path (`str` / `Path`), a `trimesh.Trimesh`, or a `trimesh.Scene`. Scenes with multiple geometries are processed per-geometry by default; pass `merge_geometries=True` to merge them into a single mesh first, or `workers=8` to remesh eight of them at a time.
 
+### One interface for several engines: `quadretopo`
+
+```python
+import quadretopo
+
+result = quadretopo.remesh(
+    "my_model.glb",       # a path, a trimesh.Trimesh or a trimesh.Scene
+    engine="quadwild",    # or "openclare"
+    target_quads=5000,    # in all; None: as many quads as triangles; 0: left to the engine
+    workers=4,            # parts remeshed at once
+    timeout=600,          # seconds per part
+    sharp_angle=45,       # any other option goes to the engine's own remesh()
+)
+for name, mesh in result.parts.items():
+    print(name, mesh.vertices.shape, mesh.faces.shape)  # quads; a triangle ends with -1
+print(result.failed)      # {part: reason}
+```
+
+Each part of a scene is remeshed on its own, in world space; `merge=True` makes one mesh of them first. `mesh.to_trimesh()` gives triangles, and `quadretopo.engines()` tells which engines can be used on this machine.
+
+### openclare: `pyopenclare`
+
+[openclare](https://github.com/marcgardent/openclare) is GPL-3.0. Its C library (v0.46.1, from the releases of the project) is shipped in `pyopenclare/libs/`; `OpenClare(lib_path=...)` uses another one.
+
+```python
+from pyopenclare import OpenClare
+
+vertices, faces = OpenClare().remesh(mesh, target_quad_count=3000, preset="hard-surface", adaptivity=0.5)
+```
+
 ### Flask Web Demo
 
 ```bash
@@ -180,7 +210,14 @@ pyquadwild/
 ├── pyproject.toml
 ├── MANIFEST.in
 ├── app.py              # Flask web demo
+├── quadretopo.py       # One interface over the engines
 ├── requirements.txt
+├── tests/
+├── pyopenclare/
+│   ├── __init__.py
+│   ├── openclare.py    # OpenClare Python class
+│   ├── _worker.py      # The openclare C library (ctypes bindings), run in a child process
+│   └── libs/           # Pre-compiled openclare libraries, with their licence
 └── pyquadwild/
     ├── __init__.py
     ├── quadwild.py     # QuadWild Python class

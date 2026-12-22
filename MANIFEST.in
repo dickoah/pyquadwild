@@ -1,2 +1,3 @@
 recursive-include pyquadwild/libs *
 recursive-include pyquadwild/config *
+recursive-include pyopenclare/libs *

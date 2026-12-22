@@ -46,6 +46,11 @@ from typing import List, Literal, Optional, Union, overload
 import numpy as np
 import trimesh
 
+try:  # here and not where it is used: first imported by a worker thread, it aborts the process at exit
+    import pymeshlab
+except ImportError:
+    pymeshlab = None
+
 from . import _stages
 
 log = logging.getLogger(__name__)
@@ -631,8 +636,8 @@ class QuadWild:
     def _repair(mesh: "trimesh.Trimesh") -> "trimesh.Trimesh":
         """Merge, clean and orient the mesh with PyMeshLab, or with trimesh if it cannot."""
         try:
-            import pymeshlab
-
+            if pymeshlab is None:
+                raise ImportError("it is not installed")
             ms = pymeshlab.MeshSet()
             ms.add_mesh(pymeshlab.Mesh(vertex_matrix=mesh.vertices, face_matrix=mesh.faces))
             for name in ("meshing_remove_duplicate_vertices",

@@ -16,7 +16,12 @@ dependencies = [
 ]
 
 [tool.setuptools]
-packages = ["pyquadwild"]
+packages = ["pyquadwild", "pyopenclare"]
+py-modules = ["quadretopo"]
 
 [tool.setuptools.package-data]
 pyquadwild = ["libs/*", "config/**/*.json", "config/**/*.txt"]
+pyopenclare = ["libs/*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]  # this code, not an installed version
