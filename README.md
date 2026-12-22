@@ -49,7 +49,20 @@ The Python wrapper loads two platform-specific shared libraries at runtime:
 | macOS    | `liblib_quadwild.dylib`, `liblib_quadpatches.dylib` |
 | Windows  | `lib_quadwild.dll`, `lib_quadpatches.dll` |
 
-Clone and build [QRemeshify](https://github.com/ksami/QRemeshify), then copy the resulting shared libraries into the `libs/` directory of this repository.
+They come from the `feature/lib` branch of [ksami's fork of quadwild-bimdf](https://github.com/ksami/quadwild-bimdf). The Linux libraries also contain fixes that the macOS and Windows ones do not have yet: no endless remeshing of flat or very thin meshes, an error instead of `exit()` on a file that cannot be read, and a working doublet removal.
+
+To rebuild the Linux libraries, use Ubuntu 22.04 so that they still load on systems with glibc 2.32 or later. From the folder of the C++ sources:
+
+```bash
+mkdir -p /tmp/quadwild-build
+docker run --rm -v "$PWD":/src:ro -v /tmp/quadwild-build:/build ubuntu:22.04 bash -c '
+  apt-get update && apt-get install -y g++ ninja-build cmake git ca-certificates python3 &&
+  cmake /src -GNinja -B /build -DCMAKE_BUILD_TYPE=Release -DSATSUMA_ENABLE_BLOSSOM5=0 \
+        -DBLA_STATIC=1 -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON &&
+  cmake --build /build --target lib_quadwild lib_quadpatches'
+```
+
+Then copy `/tmp/quadwild-build/Build/lib/liblib_quad{wild,patches}.so` into `libs/`.
 
 ---
 
@@ -84,6 +97,10 @@ To get raw vertex and face arrays instead of a scene:
 vertices, faces = qw.remesh(scene, output_format="arrays")
 ```
 
+This is the only format that keeps the quads: `"scene"` and `"mesh"` return trimesh objects, which split each quad into two triangles.
+
+The C++ code runs in a child process. If it crashes, or exceeds `timeout`, `remesh()` raises `QuadWildError`. What it prints goes to the `pyquadwild.quadwild` logger, at DEBUG level.
+
 Custom library and config paths:
 
 ```python
@@ -114,9 +131,11 @@ Opens a local web UI where you can upload a mesh, adjust all parameters interact
 | `enable_preprocess` | `bool` | `True` | Run built-in decimation, triangulation, and repair before field computation. |
 | `enable_sharp` | `bool` | `True` | Detect and mark sharp feature edges to steer the cross-field. |
 | `sharp_angle` | `float` | `35.0` | Dihedral-angle threshold in degrees for sharp-edge detection. |
+| `sharp_seams` | `bool` | `False` | Also mark the edges where the input has split vertices: UV seams, hard normals, borders between touching parts. |
 | `enable_smoothing` | `bool` | `True` | Apply Laplacian smoothing after quadrangulation. |
 | `scale_factor` | `float` | `1.0` | Controls output quad density. `> 1` → coarser; `< 1` → finer. Ignored when `target_quad_count` is set. |
 | `target_quad_count` | `int \| None` | `None` | Approximate target number of output quads. Overrides `scale_factor` when set. |
+| `timeout` | `float \| None` | `None` | Seconds after which the C++ stages are stopped, for each geometry of a scene. |
 
 ### ILP Objective
 
@@ -150,7 +169,7 @@ Opens a local web UI where you can upload a mesh, adjust all parameters interact
 | Parameter | Type | Default | Choices |
 |-----------|------|---------|---------|
 | `flow_config` | `str` | `"SIMPLE"` | `"SIMPLE"`, `"HALF"` |
-| `satsuma_config` | `str` | `"DEFAULT"` | `"DEFAULT"`, `"MST"`, `"ROUND2EVEN"`, `"SYMMDC"`, `"EDGETHRU"`, `"LEMON"`, `"NODETHRU"` |
+| `satsuma_config` | `str` | `"LEMON"` | `"DEFAULT"`, `"MST"`, `"ROUND2EVEN"`, `"SYMMDC"`, `"EDGETHRU"`, `"LEMON"`, `"NODETHRU"` |
 
 ---
 
@@ -164,7 +183,8 @@ pyquadwild/
 ├── requirements.txt
 └── pyquadwild/
     ├── __init__.py
-    ├── quadwild.py     # QuadWild Python class (ctypes bindings)
+    ├── quadwild.py     # QuadWild Python class
+    ├── _stages.py      # The C++ stages (ctypes bindings), run in a child process
     ├── libs/           # Pre-compiled C++ shared libraries 
     └── config/         # JSON config files for the solvers
     ├── main_config/    # Flow solver configuration files
