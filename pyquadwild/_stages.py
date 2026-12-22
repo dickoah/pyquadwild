@@ -16,6 +16,7 @@ import json
 import math
 import platform
 import sys
+import time
 from ctypes import (
     POINTER, Structure, addressof, byref, c_bool, c_char_p, c_double, c_float, c_int,
     c_void_p, cdll, sizeof,
@@ -135,10 +136,16 @@ def run(job: dict) -> None:
     base = job["base"]
     remeshed = base + "_rem"
 
+    start = time.perf_counter()
+
+    def stage_done(number: int) -> None:
+        print(f"stage {number} done at {time.perf_counter() - start:.2f} s", flush=True)
+
     stage1 = _Parameters(alpha=0.01, scaleFact=1.0, hasField=False, **job["stage1"])
     qw.remeshAndField2(
         byref(stage1), f"{base}.obj".encode(), f"{remeshed}.sharp".encode(), f"{remeshed}.rosy".encode(),
     )
+    stage_done(1)
 
     scale_factor = job["scale_factor"]
     if (job["target_quad_count"] or 0) > 0:
@@ -149,6 +156,7 @@ def run(job: dict) -> None:
 
     if not qw.trace2(remeshed.encode()):
         sys.exit("trace2 failed: the mesh may have degenerate geometry or too few faces")
+    stage_done(2)
 
     solver, _alive = solver_parameters(job["solver"])
     code = qp.quadPatches(
@@ -156,6 +164,7 @@ def run(job: dict) -> None:
     )
     if code != 0:
         sys.exit(f"quadPatches returned {code}")
+    stage_done(3)
 
 
 if __name__ == "__main__":
