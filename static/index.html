@@ -182,26 +182,87 @@ html,body{height:100%;overflow:hidden;font-family:'Segoe UI',system-ui,-apple-sy
     <!-- Settings -->
     <div id="controls">
 
+      <!-- Engine -->
+      <div class="section">
+        <div class="section-body open">
+          <div class="row">
+            <label>Engine</label>
+            <select id="engine"><option value="quadwild" selected>QuadWild</option><option value="openclare">openclare</option><option value="squadgen">SQuadGen</option><option value="autoremesher">AutoRemesher</option></select>
+          </div>
+          <div class="row" data-for-engine="openclare">
+            <label>Preset</label>
+            <select id="openclare_preset"><option value="hard-surface" selected>Hard surface</option><option value="organic">Organic</option><option value="animation">Animation</option></select>
+          </div>
+          <div class="row" data-for-engine="autoremesher">
+            <label title="Edges sharper than this are kept (30–180, 90 by default)">Sharp Edge (°)</label>
+            <input type="number" id="autoremesher_sharp_edge" value="90" min="30" max="180" step="1">
+          </div>
+          <div class="row" data-for-engine="openclare"><label>An empty field follows the preset.</label></div>
+          <div class="row" data-for-engine="openclare">
+            <label title="With a target: 0 for quads of one size, towards 1 smaller quads where the surface bends">Adaptivity</label>
+            <input type="number" id="openclare_adaptivity" min="0" max="1" step="0.1">
+          </div>
+          <div class="row" data-for-engine="openclare">
+            <label title="Fewest quads round a thin part, so that it keeps its volume. 0 ignores thickness">Quads around Thin Parts</label>
+            <input type="number" id="openclare_quads_around" min="0" step="1">
+          </div>
+          <div class="row" data-for-engine="openclare">
+            <label title="Edges sharper than this are followed">Edge Angle (°)</label>
+            <input type="number" id="openclare_edge_angle" min="1" max="179" step="1">
+          </div>
+          <div class="row" data-for-engine="openclare">
+            <label title="How strongly the edges follow the curvature. Higher makes more irregular vertices">Flow Alignment</label>
+            <input type="number" id="openclare_alignment" min="0" step="0.01">
+          </div>
+          <div class="row" data-for-engine="openclare">
+            <label title="Higher makes fewer irregular vertices, and edges that follow the shape a little less">Singularity Reach</label>
+            <input type="number" id="openclare_singularity_reach" min="0" step="0.5">
+          </div>
+          <div class="row" data-for-engine="openclare">
+            <label title="1 keeps the volume of the shape, 0 leaves the vertices on the surface">Volume Fit</label>
+            <input type="number" id="openclare_volume_fit" min="0" max="1" step="0.1">
+          </div>
+          <div class="row" data-for-engine="squadgen"><label>About 2 min per part the first time, then a few seconds to change the settings below. The count moves in steps of ×4: the closest to the target is taken, up to 20,000 per part.</label></div>
+          <div class="row" data-for-engine="squadgen">
+            <label title="Extract the denser layout pattern of the model">Finer Layout</label>
+            <input type="checkbox" id="squadgen_finer_layout">
+          </div>
+          <div class="row" data-for-engine="squadgen">
+            <label title="After each subdivision">Smoothing Iterations</label>
+            <input type="number" id="squadgen_smoothing" value="15" min="0" step="1">
+          </div>
+          <div class="row" data-for-engine="squadgen">
+            <label title="Lower for a noisy layout">Extraction Threshold</label>
+            <input type="number" id="squadgen_threshold" value="0.1" min="0.01" max="0.5" step="0.01">
+          </div>
+          <div class="row" data-for-engine="squadgen">
+            <label title="Neighbourhood used to sharpen the layout before extraction">Extraction Ring Size</label>
+            <input type="number" id="squadgen_ring_size" value="8" min="1" step="1">
+          </div>
+        </div>
+      </div>
+
       <!-- Basic Settings -->
       <div class="section">
         <div class="section-title open" onclick="toggleSection(this)">Basic Settings</div>
         <div class="section-body open">
-          <div class="row"><label>Preprocess</label><input type="checkbox" id="enable_preprocess" checked></div>
-          <div class="row"><label>Smoothing</label><input type="checkbox" id="enable_smoothing" checked></div>
-          <div class="row"><label>Detect Sharp Features</label><input type="checkbox" id="enable_sharp" checked></div>
+          <div class="row" data-for-engine="quadwild"><label>Preprocess</label><input type="checkbox" id="enable_preprocess" checked></div>
+          <div class="row" data-for-engine="quadwild"><label>Smoothing</label><input type="checkbox" id="enable_smoothing" checked></div>
+          <div class="row" data-for-engine="quadwild"><label>Detect Sharp Features</label><input type="checkbox" id="enable_sharp" checked></div>
           <div class="row"><label>Merge Geometries</label><input type="checkbox" id="merge_geometries"></div>
-          <div class="row">
+          <div class="row" data-for-engine="quadwild">
             <label>Sharp Angle (°)</label>
             <input type="range" id="sharp_angle" min="1" max="179" step="0.5" value="35">
             <input type="number" class="slider-num" id="sharp_angle_val" min="1" max="179" step="0.5" value="35">
             <button class="slider-reset" data-target="sharp_angle" title="Reset to default">↺</button>
           </div>
           <div class="row">
-            <label>Target Quad Count</label>
+            <label title="Total, shared between the parts by triangle count">Target Quad Count</label>
             <input type="number" id="target_quad_count" value="0" min="0" step="1">
             <button class="slider-reset" data-target="target_quad_count" title="Reset to default">↺</button>
           </div>
-          <div class="row">
+          <div class="row" data-for-engine="openclare squadgen"><label>0: as many quads as the input has triangles.</label></div>
+          <div class="row" data-for-engine="quadwild">
             <label>Scale Factor</label>
             <input type="range" id="scale_factor" min="0.1" max="5" step="0.05" value="1">
             <input type="number" class="slider-num" id="scale_factor_val" min="0.1" max="5" step="0.05" value="1">
@@ -210,8 +271,32 @@ html,body{height:100%;overflow:hidden;font-family:'Segoe UI',system-ui,-apple-sy
         </div>
       </div>
 
+      <!-- Advanced density -->
+      <div class="section" data-for-engine="openclare squadgen">
+        <div class="section-title" onclick="toggleSection(this)">Advanced: Density without a Target</div>
+        <div class="section-body">
+          <div class="row"><label>A value here replaces Target Quad Count.</label></div>
+          <div class="row" data-for-engine="openclare">
+            <label title="Longest quad edge, in % of the diagonal of the whole object. Replaces the target: every part gets quads of the same size">Quad Size Max (%)</label>
+            <input type="number" id="openclare_size_max" min="0.05" step="0.1" placeholder="off">
+          </div>
+          <div class="row" data-for-engine="openclare">
+            <label title="Shortest quad edge, where the shape bends or is thin. An eighth of the max if empty">Quad Size Min (%)</label>
+            <input type="number" id="openclare_size_min" min="0.01" step="0.1" placeholder="max / 8">
+          </div>
+          <div class="row" data-for-engine="openclare">
+            <label title="Only with a quad size: quads round a cylinder, whatever its radius. 0 ignores curvature">Quads per Turn</label>
+            <input type="number" id="openclare_quads_a_turn" min="0" step="1">
+          </div>
+          <div class="row" data-for-engine="squadgen">
+            <label title="Each one makes four quads of one. Empty: the closest to the target">Subdivisions</label>
+            <input type="number" id="squadgen_subdivisions" min="0" max="7" step="1" placeholder="auto">
+          </div>
+        </div>
+      </div>
+
       <!-- ILP Objective -->
-      <div class="section">
+      <div class="section" data-for-engine="quadwild">
         <div class="section-title" onclick="toggleSection(this)">ILP Objective</div>
         <div class="section-body">
           <div class="row">
@@ -231,7 +316,7 @@ html,body{height:100%;overflow:hidden;font-family:'Segoe UI',system-ui,-apple-sy
       </div>
 
       <!-- Regularity & Alignment -->
-      <div class="section">
+      <div class="section" data-for-engine="quadwild">
         <div class="section-title" onclick="toggleSection(this)">Regularity &amp; Alignment</div>
         <div class="section-body">
           <div class="row"><label>Isometry</label><input type="checkbox" id="isometry" checked></div>
@@ -255,7 +340,7 @@ html,body{height:100%;overflow:hidden;font-family:'Segoe UI',system-ui,-apple-sy
       </div>
 
       <!-- Constraint Recovery -->
-      <div class="section">
+      <div class="section" data-for-engine="quadwild">
         <div class="section-title" onclick="toggleSection(this)">Constraint Recovery</div>
         <div class="section-body">
           <div class="row"><label>Repeat Iterations</label><input type="checkbox" id="repeat_losing_iterations" checked></div>
@@ -266,7 +351,7 @@ html,body{height:100%;overflow:hidden;font-family:'Segoe UI',system-ui,-apple-sy
       </div>
 
       <!-- Solver Presets -->
-      <div class="section">
+      <div class="section" data-for-engine="quadwild">
         <div class="section-title" onclick="toggleSection(this)">Solver Presets</div>
         <div class="section-body">
           <div class="row">
@@ -330,7 +415,7 @@ html,body{height:100%;overflow:hidden;font-family:'Segoe UI',system-ui,-apple-sy
   <!-- ════ RIGHT PANEL ════ -->
   <div id="right-panel">
     <div class="viewer-bar">
-      <label><input type="checkbox" id="output-wireframe"> Wire</label>
+      <label><input type="checkbox" id="output-wireframe" checked> Wire</label>
       <label>Mat:</label>
       <select id="output-material">
         <option value="default" selected>Default</option>
@@ -372,6 +457,32 @@ window.toggleSection = function(titleEl) {
   titleEl.classList.toggle('open');
   titleEl.nextElementSibling.classList.toggle('open');
 };
+
+/* ═══════════════════════════════════════════════════════════
+   Engine — show only the settings the chosen one reads
+   ═══════════════════════════════════════════════════════════ */
+const engineSel = document.getElementById('engine');
+function showEngineSettings() {
+  document.querySelectorAll('[data-for-engine]').forEach(el => {
+    el.style.display = el.dataset.forEngine.split(' ').includes(engineSel.value) ? '' : 'none';
+  });
+}
+engineSel.addEventListener('change', showEngineSettings);
+showEngineSettings();
+
+/* What each openclare preset uses where a field is left empty */
+const OPENCLARE_DEFAULTS = {
+  'hard-surface': { quads_a_turn: 0,  adaptivity: 0,   quads_around: 0, edge_angle: 30, alignment: 0.02, singularity_reach: 2, volume_fit: 1 },
+  'organic':      { quads_a_turn: 12, adaptivity: 0.5, quads_around: 6, edge_angle: 30, alignment: 0.05, singularity_reach: 2, volume_fit: 1 },
+  'animation':    { quads_a_turn: 12, adaptivity: 0.5, quads_around: 6, edge_angle: 30, alignment: 0.05, singularity_reach: 3, volume_fit: 1 },
+};
+const openclarePresetSel = document.getElementById('openclare_preset');
+function showOpenclareDefaults() {
+  for (const [key, value] of Object.entries(OPENCLARE_DEFAULTS[openclarePresetSel.value]))
+    document.getElementById('openclare_' + key).placeholder = value;
+}
+openclarePresetSel.addEventListener('change', showOpenclareDefaults);
+showOpenclareDefaults();
 
 /* ═══════════════════════════════════════════════════════════
    Slider live-display wiring
@@ -765,6 +876,7 @@ let uploadedFile = null;
 let lastGlbBlob = null;
 let lastObjText = null;
 let lastRemeshedFormat = null;
+let lastEngine = null;
 let viewMode = 'glb';
 
 const fileInput     = document.getElementById('file-input');
@@ -852,7 +964,19 @@ function getSettings() {
   const val = id => document.getElementById(id).value;
   const chk = id => document.getElementById(id).checked;
   const num = id => parseFloat(document.getElementById(id).value);
+  /* NaN, an empty field, is sent as null: the engine's own default */
+  const openclare = Object.fromEntries(
+    ['size_max', 'size_min', ...Object.keys(OPENCLARE_DEFAULTS.organic)].map(key => ['openclare_' + key, num('openclare_' + key)]));
   return {
+    ...openclare,
+    squadgen_subdivisions: num('squadgen_subdivisions'),
+    squadgen_finer_layout: chk('squadgen_finer_layout'),
+    squadgen_smoothing: num('squadgen_smoothing') || 0,
+    squadgen_threshold: num('squadgen_threshold') || 0.1,
+    squadgen_ring_size: num('squadgen_ring_size') || 8,
+    engine: val('engine'),
+    openclare_preset: val('openclare_preset'),
+    autoremesher_sharp_edge: num('autoremesher_sharp_edge') || 90,
     enable_preprocess: chk('enable_preprocess'),
     enable_sharp: chk('enable_sharp'),
     sharp_angle: num('sharp_angle'),
@@ -901,13 +1025,14 @@ remeshBtn.addEventListener('click', async () => {
   try {
     const resp = await fetch('/remesh_quads', { method: 'POST', body: fd });
     if (!resp.ok) throw new Error(await resp.text());
-    const { glb: glbB64, obj: objB64 } = await resp.json();
+    const { glb: glbB64, obj: objB64, ...run } = await resp.json();
 
     // Decode base64 payloads
     const glbBytes = Uint8Array.from(atob(glbB64), c => c.charCodeAt(0));
     lastGlbBlob = new Blob([glbBytes], { type: 'model/gltf-binary' });
     lastObjText = atob(objB64);
     lastRemeshedFormat = 'quads';
+    lastEngine = run.engine;
     viewMode = 'glb';
     document.getElementById('view-glb-btn').classList.add('active');
     document.getElementById('view-obj-btn').classList.remove('active');
@@ -938,12 +1063,13 @@ remeshBtn.addEventListener('click', async () => {
 
     // Stats — count actual quads from OBJ face lines
     const quadCount = lastObjText.split('\n').filter(l => l.trimStart().startsWith('f ')).length;
-    statFacesLabel.textContent = 'Quads';
+    statFacesLabel.textContent = run.others ? 'Faces' : 'Quads';
     statGeoms.textContent = info.geoms.toLocaleString();
     statVerts.textContent = info.verts.toLocaleString();
     statFaces.textContent = quadCount.toLocaleString();
     outputStats.style.display = 'flex';
-    statusEl.textContent = 'Done.';
+    statusEl.textContent = `${run.engine}: ${run.quads.toLocaleString()} quads${run.target ? ` (target ${run.target.toLocaleString()})` : ''}, ${run.others} other faces, ${run.seconds} s`
+      + (run.failed.length ? ` — ${run.failed.length} of ${run.parts} parts failed: ${run.failed.join(' ; ')}` : '');
     downloadGlbBtn.style.display = '';
     downloadObjBtn.style.display = '';
 
@@ -992,6 +1118,7 @@ triRemeshBtn.addEventListener('click', async () => {
     lastGlbBlob = new Blob([glbBytes], { type: 'model/gltf-binary' });
     lastObjText = atob(objB64);
     lastRemeshedFormat = 'tris';
+    lastEngine = 'triangles';
     viewMode = 'glb';
     document.getElementById('view-glb-btn').classList.add('active');
     document.getElementById('view-obj-btn').classList.remove('active');
@@ -1068,7 +1195,7 @@ downloadGlbBtn.addEventListener('click', () => {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(lastGlbBlob);
   const stem = uploadedFile ? uploadedFile.name.replace(/\.[^.]+$/, '') : 'mesh';
-  a.download = stem + '_remeshed.glb';
+  a.download = `${stem}_${lastEngine}.glb`;
   a.click();
   URL.revokeObjectURL(a.href);
 });
@@ -1079,7 +1206,7 @@ downloadObjBtn.addEventListener('click', () => {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   const stem = uploadedFile ? uploadedFile.name.replace(/\.[^.]+$/, '') : 'mesh';
-  a.download = stem + '_remeshed.obj';
+  a.download = `${stem}_${lastEngine}.obj`;
   a.click();
   URL.revokeObjectURL(a.href);
 });
